@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Global Brain Challenge</title>
+<meta name="claude:search" content="Global Brain Challenge is a 60-second brain game mixing math, memory, colour and pattern puzzles. Players build combos and can play a daily challenge with the same puzzles for everyone, or endless practice.">
+<link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@600;800&family=DM+Sans:wght@400;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light;box-sizing:border-box;--bg:#eef0ff;--card:#fff;--ink:#1b1464;--hot:#d92d55;--sun:#ffd23f;--ok:#12b981;--line:#c9ccf2;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme="light"]){color-scheme:dark;--bg:#120d45;--card:#1f1868;--ink:#f3f2ff;--line:#453ca0;--hot:#ff6b81}}
+:root[data-theme="dark"]{color-scheme:dark;--bg:#120d45;--card:#1f1868;--ink:#f3f2ff;--line:#453ca0;--hot:#ff6b81}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 'DM Sans',system-ui,sans-serif}
+main{max-width:460px;margin:auto;padding:20px 16px}
+h1,h2,.big{font-family:Unbounded,system-ui,sans-serif;line-height:1.15;margin:0 0 12px}
+h1{font-size:clamp(2rem,10vw,3rem)}
+button{font:700 1.05rem 'DM Sans',system-ui,sans-serif;color:var(--ink);background:var(--card);border:2px solid var(--line);border-bottom-width:6px;border-radius:14px;padding:14px;cursor:pointer;touch-action:manipulation}
+button:active{transform:translateY(3px);border-bottom-width:3px}
+button:focus-visible{outline:3px solid var(--hot);outline-offset:2px}
+.go{background:var(--sun);color:#1b1464;border-color:#c99b00;width:100%;margin-top:10px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.hud{display:flex;justify-content:space-between;font-weight:700}
+.bar{height:12px;background:var(--line);border-radius:9px;overflow:hidden;margin:6px 0 16px}
+.bar i{display:block;height:100%;background:var(--hot)}
+.stage{background:var(--card);border-radius:24px;padding:20px;text-align:center;min-height:170px;display:flex;flex-direction:column;justify-content:center;margin-bottom:12px}
+.big{font-size:2.3rem}
+.mem{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+.mem button{aspect-ratio:1;padding:0}
+.mem .on{background:var(--sun);border-color:#c99b00}
+.good{background:var(--ok)!important;color:#06281c!important}
+.bad{background:var(--hot)!important;color:#fff!important}
+.brain{font-size:4rem;text-align:center}
+textarea{width:100%;font:inherit;background:var(--card);color:var(--ink);border-radius:10px;padding:8px;margin-top:8px}
+</style>
+</head>
+<body>
+<main id="app" aria-live="polite"></main>
+<script>
+const app=document.getElementById('app'),$=s=>app.querySelector(s);
+const day=()=>new Date().toISOString().slice(0,10);
+let G,run=0,tick,audio,muted=false;
+const load=k=>{try{return +localStorage.getItem(k)||0}catch(e){return 0}};
+const save=(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}};
+function rng(a){return()=>{a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+function beep(f){if(muted)return;try{audio=audio||new AudioContext();const o=audio.createOscillator(),g=audio.createGain();o.frequency.value=f;g.gain.setValueAtTime(.08,audio.currentTime);g.gain.exponentialRampToValueAtTime(.001,audio.currentTime+.18);o.connect(g).connect(audio.destination);o.start();o.stop(audio.currentTime+.2)}catch(e){}}
+
+function home(){
+ run++;clearInterval(tick);
+ app.innerHTML=`<div class="brain">🧠🌍</div><h1>Global Brain Challenge</h1>
+ <p>You have 60 seconds and 3 lives. Solve maths, patterns, colour traps and memory grids. Every correct answer in a row raises your combo.</p>
+ <button class="go" id="d">Play today’s challenge</button>
+ <p>Same puzzles for every player on ${day()} (UTC).<br>Your best today: <b>${load('gbc-'+day())}</b></p>
+ <button class="go" id="e">Play endless practice</button>
+ <p>Practice best: <b>${load('gbc-best')}</b></p>
+ <button id="m">${muted?'Turn sound on':'Turn sound off'}</button>`;
+ $('#d').onclick=()=>start(true);$('#e').onclick=()=>start(false);
+ $('#m').onclick=()=>{muted=!muted;home()};
+}
+function start(daily){
+ run++;clearInterval(tick);
+ G={daily,date:day(),seed:daily?+day().replace(/-/g,''):Math.random()*1e9|0,n:0,score:0,lives:3,combo:0,best:0,right:0,time:60,live:false,trail:''};
+ app.innerHTML=`<div class="hud"><span id="s"></span><span id="c"></span><span id="l"></span></div><div class="bar"><i id="t"></i></div><div class="stage" id="q"></div><div id="a"></div><button id="x" style="margin-top:16px">Quit</button>`;
+ $('#x').onclick=home;
+ let last=Date.now();
+ tick=setInterval(()=>{const now=Date.now();if(G.live){G.time-=(now-last)/1000;hud();if(G.time<=0)end()}last=now},100);
+ next();
+}
+function hud(){
+ $('#s').textContent='Score '+G.score;
+ $('#c').textContent='Combo ×'+mult();
+ $('#l').textContent='❤️'.repeat(G.lives);
+ $('#t').style.width=Math.max(0,G.time/60*100)+'%';
+}
+const mult=()=>Math.min(5,1+Math.floor(G.combo/3));
+function next(){
+ const r=rng(G.seed+G.n*7919),int=(a,b)=>a+Math.floor(r()*(b-a+1));
+ const shuffle=a=>{for(let i=a.length-1;i>0;i--){const j=int(0,i);[a[i],a[j]]=[a[j],a[i]]}return a};
+ const lv=1+Math.floor(G.n/5),type=['math','seq','color','mem'][G.n%4];
+ G.n++;G.live=true;hud();
+ if(type==='math'){
+  const a=int(3,8+lv*6),b=int(2,6+lv*3),op=['+','−','×'][int(0,lv>1?2:1)];
+  const v=op==='+'?a+b:op==='−'?a-b:a*b;
+  ask('Solve it',`${a} ${op} ${b}`,near(v),v);
+ }else if(type==='seq'){
+  const s=int(1,9),d=int(2,3+lv),geo=lv>2&&r()<.4;
+  const f=i=>geo?s*2**i:s+d*i;
+  ask('What comes next?',[0,1,2,3].map(f).join(', ')+', ?',near(f(4)),f(4));
+ }else if(type==='color'){
+  const C=[['Red','#e11d48'],['Blue','#2f6bff'],['Green','#059669'],['Orange','#ea7a00']];
+  const w=int(0,3),ink=(w+int(1,3))%4;
+  ask('Tap the ink colour, not the word',`<span style="color:${C[ink][1]}">${C[w][0]}</span>`,C.map(c=>c[0]),C[ink][0]);
+ }else memory(shuffle([...Array(16).keys()]).slice(0,Math.min(8,2+lv)));
+ function near(v){const set=new Set([v]);while(set.size<4)set.add(v+(int(0,1)?1:-1)*int(1,6));return shuffle([...set])}
+}
+function ask(label,q,opts,answer){
+ $('#q').innerHTML=`<p>${label}</p><div class="big">${q}</div>`;
+ $('#a').className='grid';
+ $('#a').innerHTML=opts.map(o=>`<button>${o}</button>`).join('');
+ const bs=[...$('#a').children];
+ bs.forEach(b=>b.onclick=()=>{
+  if(!G.live)return;
+  const ok=b.textContent===String(answer);
+  b.className=ok?'good':'bad';
+  if(!ok)bs.find(x=>x.textContent===String(answer)).className='good';
+  result(ok,100);
+ });
+}
+function memory(cells){
+ const id=run;G.live=false;let found=0;
+ $('#q').innerHTML='<p id="h">Memorise the yellow squares</p>';
+ $('#a').className='mem';
+ $('#a').innerHTML=Array.from({length:16},(_,i)=>`<button aria-label="Square ${i+1}" class="${cells.includes(i)?'on':''}"></button>`).join('');
+ const bs=[...$('#a').children];
+ setTimeout(()=>{
+  if(id!==run)return;
+  bs.forEach(b=>b.className='');G.live=true;$('#h').textContent='Now tap them';
+  bs.forEach((b,i)=>b.onclick=()=>{
+   if(!G.live||b.className)return;
+   if(cells.includes(i)){b.className='good';beep(600);if(++found===cells.length)result(true,150)}
+   else{b.className='bad';cells.forEach(c=>bs[c].className='good');result(false)}
+  });
+ },900+cells.length*200);
+}
+function result(ok,points){
+ G.live=false;
+ if(ok){G.combo++;G.right++;G.best=Math.max(G.best,G.combo);G.score+=points*mult();beep(880)}
+ else{G.combo=0;G.lives--;beep(160)}
+ G.trail+=ok?'🟩':'🟥';hud();
+ const id=run;
+ setTimeout(()=>{if(id!==run)return;G.lives?next():end()},ok?300:900);
+}
+function end(){
+ run++;clearInterval(tick);
+ const key=G.daily?'gbc-'+G.date:'gbc-best',old=load(key),rec=G.score>old;
+ if(rec)save(key,G.score);
+ const rank=G.score>=6000?'Galaxy mind':G.score>=3000?'World class':G.score>=1200?'Sharp thinker':'Warming up';
+ const text=`Global Brain Challenge ${G.daily?G.date:'practice'}\n${G.score} points, ${rank}\n${G.trail}\nCan you beat me?`;
+ app.innerHTML=`<div class="brain">${rec?'🏆':'🧠'}</div><h2>${rank}</h2><div class="big">${G.score}</div>
+ <p>${rec?'New personal best.':'Personal best: '+old+'.'} You solved ${G.right} puzzles, with a longest streak of ${G.best}.</p>
+ <p>${G.trail}</p>
+ <button class="go" id="sh">Copy result to challenge a friend</button><div id="o"></div>
+ <button class="go" id="r">Play again</button><button class="go" id="h">Back to home</button>`;
+ $('#r').onclick=()=>start(G.daily);$('#h').onclick=home;
+ $('#sh').onclick=async()=>{
+  try{await navigator.clipboard.writeText(text);$('#sh').textContent='Result copied'}
+  catch(e){$('#o').innerHTML='<p>Select and copy this text:</p><textarea rows="4" readonly></textarea>';const t=$('textarea');t.value=text;t.select()}
+ };
+}
+addEventListener('keydown',e=>{const b=app.querySelectorAll('#a.grid button')[e.key-1];if(b)b.click()});
+home();
+</script>
+</body>
+</html>
